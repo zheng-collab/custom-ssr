@@ -31,6 +31,8 @@ namespace SecureGateway.UI.Views
         {
             InitializeComponent();
             _authService = authService;
+            // The code step belongs to the address whose password was checked: another address starts over.
+            TxtEmail.TextChanged += (_, _) => { if (IsCodeMode) { ShowCodePanel(false); TxtStatus.Text = ""; } };
 
             LoadLockoutState();
             UpdateLockoutUI();

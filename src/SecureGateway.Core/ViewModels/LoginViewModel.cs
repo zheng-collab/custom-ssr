@@ -67,7 +67,8 @@ namespace SecureGateway.UI.ViewModels
             UpdateLockoutText();
         }
 
-        public string Email { get => _email; set => SetProperty(ref _email, value); }
+        /// <summary>The code step belongs to the address whose password was checked: another address starts over.</summary>
+        public string Email { get => _email; set { if (SetProperty(ref _email, value)) IsCodeMode = false; } }
         public string Password { get => _password; set => SetProperty(ref _password, value); }
         public string ConfirmPassword { get => _confirmPassword; set => SetProperty(ref _confirmPassword, value); }
         public string ResetCode { get => _resetCode; set => SetProperty(ref _resetCode, value); }

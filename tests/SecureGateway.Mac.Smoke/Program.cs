@@ -106,6 +106,11 @@ namespace SecureGateway.Mac.Smoke
                     vm.Code = "000000";
                     Submit();
                     Expect(vm.IsCodeMode && vm.StatusMessage.StartsWith("Invalid TOTP code entered") && vm.HasLockoutText && !signedIn, "wrong code: stays on the code step and counts as an attempt");
+                    vm.Email = "one@test";
+                    Expect(vm.IsMainMode && !vm.IsCodeMode, "another e-mail during the code step: back to the password");
+                    vm.Email = "two@test";
+                    Submit();
+                    Expect(vm.IsCodeMode, "the code is asked again after the password");
                     vm.Code = "123 456";
                     Submit();
                     Expect(signedIn && server.Calls.Last(c => c.Contains("/profiles")).EndsWith("Bearer " + FakeAuthServer.Token(2)), "right code: signed in with the stepped-up session");
