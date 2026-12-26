@@ -185,6 +185,39 @@
 
                 </StackPanel>
 
+                <!-- ============ Two-step verification: the code after the password ============ -->
+                <StackPanel x:Name="PanelCode" Visibility="Collapsed">
+                    <TextBlock Text="{loc:T 'Code'}" Foreground="#CDD6F4" FontSize="13" Margin="0,14,0,6"/>
+                    <TextBox x:Name="TxtCode" Height="38" FontSize="14" MaxLength="10"
+                             Background="#1E1E2E" Foreground="#CDD6F4" BorderBrush="#45475A"
+                             Padding="10,8" CaretBrush="#CDD6F4" KeyDown="OnInputKeyDown"/>
+
+                    <Button x:Name="BtnVerify" Content="{loc:T 'Verify'}" Height="42" FontSize="15"
+                            FontWeight="SemiBold" Margin="0,14,0,0" Cursor="Hand"
+                            Background="#89B4FA" Foreground="#1E1E2E" BorderThickness="0"
+                            Click="OnSubmitClick">
+                        <Button.Template>
+                            <ControlTemplate TargetType="Button">
+                                <Border x:Name="Bd" Background="{TemplateBinding Background}" CornerRadius="8" Padding="12,8">
+                                    <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                </Border>
+                                <ControlTemplate.Triggers>
+                                    <Trigger Property="IsMouseOver" Value="True">
+                                        <Setter TargetName="Bd" Property="Background" Value="#74A8F7"/>
+                                    </Trigger>
+                                    <Trigger Property="IsEnabled" Value="False">
+                                        <Setter Property="Opacity" Value="0.5"/>
+                                    </Trigger>
+                                </ControlTemplate.Triggers>
+                            </ControlTemplate>
+                        </Button.Template>
+                    </Button>
+
+                    <TextBlock Text="{loc:T 'Back to sign in'}" Foreground="#89B4FA" FontSize="12"
+                               Margin="0,12,0,0" HorizontalAlignment="Center" Cursor="Hand"
+                               MouseLeftButtonUp="OnBackToSignInClick"/>
+                </StackPanel>
+
                 <!-- ============ Password reset panel ============ -->
                 <StackPanel x:Name="PanelReset" Visibility="Collapsed">
                     <TextBlock Text="{loc:T 'We’ll e-mail a reset code to the address above.'}"

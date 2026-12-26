@@ -111,6 +111,7 @@ When you first launch SecureGateway, you will see the **Sign In** window.
 1. Enter your **Email** and **Password**.
 2. (Optional) Check **"Remember me"** to save your credentials for next time.
 3. Click **"Sign In"**.
+   If two-step verification is on for your account, enter the 6-digit code from your authenticator app and click **"Verify"**.
 4. If your account has `gateway.access` permission, you will be taken to the main window.
 
 ### Sign Up

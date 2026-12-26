@@ -76,6 +76,54 @@ namespace SecureGateway.Mac.Smoke
                 Pump();
             });
 
+            Check("Two-step verification: password, then the code", () =>
+            {
+                var server = new FakeAuthServer();
+                var shared = typeof(HttpClients).GetField("_shared", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static)!;
+                var real = shared.GetValue(null);
+                shared.SetValue(null, new System.Net.Http.HttpClient(server));
+                try
+                {
+                    var w = new LoginWindow(auth);
+                    w.Show();
+                    Pump();
+                    var vm = (SecureGateway.UI.ViewModels.LoginViewModel)w.DataContext;
+                    bool signedIn = false;
+                    vm.Authenticated += (_, _) => signedIn = true;
+                    void Submit() { var t = vm.SubmitAsync(); for (int i = 0; i < 100 && !t.IsCompleted; i++) Pump(1); Expect(t.IsCompleted, "submit finished"); }
+
+                    vm.Email = "two@test"; vm.Password = "right-password";
+                    Submit();
+                    Expect(vm.IsCodeMode && !vm.IsMainMode && !signedIn, "right password with an authenticator app: the code is asked, not signed in");
+                    Expect(!vm.HasLockoutText && !vm.StatusIsError, "asking for the code is not a failed attempt");
+                    Expect(!server.Calls.Any(c => c.Contains("/profiles")), "permissions are not looked up before the code");
+                    Pump();
+                    Expect(w.FindControl<TextBox>("TxtCode")!.IsEffectivelyVisible && !w.FindControl<Button>("BtnSubmit")!.IsEffectivelyVisible, "code field shown, password form hidden");
+                    Snapshot(w, Path.Combine(outDir, "login-code.png"));
+
+                    Submit();
+                    Expect(vm.StatusIsError && !server.Calls.Any(c => c.Contains("/verify")), "an empty code is not sent");
+                    vm.Code = "000000";
+                    Submit();
+                    Expect(vm.IsCodeMode && vm.StatusMessage.StartsWith("Invalid TOTP code entered") && vm.HasLockoutText && !signedIn, "wrong code: stays on the code step and counts as an attempt");
+                    vm.Code = "123 456";
+                    Submit();
+                    Expect(signedIn && server.Calls.Last(c => c.Contains("/profiles")).EndsWith("Bearer " + FakeAuthServer.Token(2)), "right code: signed in with the stepped-up session");
+                    w.Close();
+                    Pump();
+
+                    AuthResult Direct(string email) => Task.Run(() => auth.SignInAsync(email, "right-password")).GetAwaiter().GetResult();
+                    Expect(Direct("one@test").IsSuccess, "no authenticator app: signed in with the password alone, as before");
+                    Expect(Direct("setup@test").IsSuccess, "an authenticator app that was never confirmed asks for nothing");
+                    Expect(!Task.Run(() => auth.SubmitCodeAsync("123456")).GetAwaiter().GetResult().IsSuccess, "a code without a password step is refused");
+                }
+                finally
+                {
+                    Task.Run(() => auth.SignOutAsync()).GetAwaiter().GetResult();
+                    shared.SetValue(null, real);
+                }
+            });
+
             Check("Share link + QR", () =>
             {
                 var ss = new ServerProfile { Name = "Vultr (SS)", Address = "203.0.113.5", Port = 8388,
@@ -360,6 +408,36 @@ namespace SecureGateway.Mac.Smoke
                 login.Close(); Pump();
                 SecureGateway.Localization.Loc.Init(SecureGateway.Localization.UiLanguage.English);
             });
+        }
+
+        /// <summary>The login server's answers for one sign-in (made-up accounts, code 123456).</summary>
+        private class FakeAuthServer : System.Net.Http.HttpMessageHandler
+        {
+            public readonly System.Collections.Generic.List<string> Calls = new();
+
+            public static string Token(int step) =>
+                "h." + Convert.ToBase64String(System.Text.Encoding.UTF8.GetBytes($"{{\"sub\":\"u1\",\"email\":\"two@test\",\"aal\":\"aal{step}\"}}")).TrimEnd('=') + ".s";
+
+            protected override async Task<System.Net.Http.HttpResponseMessage> SendAsync(System.Net.Http.HttpRequestMessage request, CancellationToken ct)
+            {
+                var path = request.RequestUri!.PathAndQuery;
+                var body = request.Content == null ? "" : await request.Content.ReadAsStringAsync(ct);
+                lock (Calls) Calls.Add($"{path} {request.Headers.Authorization}");
+                string Session(int step, string factors) => $"{{\"access_token\":\"{Token(step)}\",\"refresh_token\":\"r{step}\",\"user\":{{\"id\":\"u1\"{factors}}}}}";
+                string Factor(string status) => $",\"factors\":[{{\"id\":\"f1\",\"factor_type\":\"totp\",\"status\":\"{status}\"}}]";
+                bool first = request.Headers.Authorization?.Parameter == Token(1);
+
+                if (path.Contains("grant_type=password"))
+                    return Json(200, Session(1, body.Contains("two@test") ? Factor("verified") : body.Contains("setup@test") ? Factor("unverified") : ""));
+                if (path.EndsWith("/factors/f1/challenge") && first) return Json(200, "{\"id\":\"c1\"}");
+                if (path.EndsWith("/factors/f1/verify") && first && body.Contains("\"challenge_id\":\"c1\""))
+                    return body.Contains("\"code\":\"123456\"") ? Json(200, Session(2, "")) : Json(422, "{\"code\":422,\"error_code\":\"mfa_verification_failed\",\"msg\":\"Invalid TOTP code entered\"}");
+                if (path.Contains("/rest/v1/profiles")) return Json(200, "[{\"permissions\":[\"gateway.access\"]}]");
+                return Json(404, "{}");
+            }
+
+            private static System.Net.Http.HttpResponseMessage Json(int status, string body) =>
+                new((System.Net.HttpStatusCode)status) { Content = new System.Net.Http.StringContent(body, System.Text.Encoding.UTF8, "application/json") };
         }
 
         private static string FindRepoRoot()

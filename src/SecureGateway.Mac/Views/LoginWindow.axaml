@@ -56,6 +56,17 @@
                     HorizontalAlignment="Stretch" Margin="0,14,0,0" IsEnabled="{Binding CanInteract}" Click="OnSubmit"/>
           </StackPanel>
 
+          <!-- Two-step verification: the code after the password -->
+          <StackPanel IsVisible="{Binding IsCodeMode}">
+            <TextBlock Text="{loc:T 'Code'}" Classes="field"/>
+            <TextBox Name="TxtCode" Text="{Binding Code}" MaxLength="10" IsEnabled="{Binding CanInteract}" KeyDown="OnCodeEnter"/>
+            <TextBlock Text="{Binding LockoutText}" IsVisible="{Binding HasLockoutText}" Foreground="{StaticResource Peach}"
+                       FontSize="12" HorizontalAlignment="Center" Margin="0,10,0,0" TextWrapping="Wrap"/>
+            <Button Name="BtnVerify" Classes="primary" Content="{loc:T 'Verify'}" Height="42" FontSize="15" HorizontalAlignment="Stretch"
+                    Margin="0,14,0,0" IsEnabled="{Binding CanInteract}" Click="OnSubmit"/>
+            <Button Classes="link" Content="{loc:T 'Back to sign in'}" HorizontalAlignment="Center" Margin="0,12,0,0" Click="OnBackToSignIn"/>
+          </StackPanel>
+
           <!-- Password reset -->
           <StackPanel IsVisible="{Binding IsResetMode}">
             <TextBlock Text="{loc:T 'We’ll e-mail a reset code to the address above.'}" Classes="label" TextWrapping="Wrap" Margin="0,10,0,0"/>

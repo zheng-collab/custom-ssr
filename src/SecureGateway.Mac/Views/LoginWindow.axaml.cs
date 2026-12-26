@@ -66,6 +66,8 @@ namespace SecureGateway.Mac.Views
                 TxtStatus.Foreground = new SolidColorBrush(Color.Parse(_vm.StatusIsError ? "#F38BA8" : "#A6E3A1"));
             if (e.PropertyName == nameof(LoginViewModel.IsSignUpMode))
                 UpdateTabs();
+            if (e.PropertyName == nameof(LoginViewModel.IsCodeMode) && _vm.IsCodeMode)
+                Dispatcher.UIThread.Post(() => TxtCode.Focus());
         }
 
         private void UpdateTabs()
@@ -85,7 +87,7 @@ namespace SecureGateway.Mac.Views
             }
             _vm.IsResetMode = true;
         }
-        private void OnBackToSignIn(object sender, RoutedEventArgs e) => _vm.IsResetMode = false;
+        private void OnBackToSignIn(object sender, RoutedEventArgs e) => _vm.IsResetMode = _vm.IsCodeMode = false;
 
         private void OnTogglePassword(object sender, RoutedEventArgs e)
             => TxtPassword.RevealPassword = !TxtPassword.RevealPassword;
@@ -97,6 +99,11 @@ namespace SecureGateway.Mac.Views
         private async void OnEnter(object sender, KeyEventArgs e)
         {
             if (e.Key == Key.Enter && _vm.IsMainMode) await _vm.SubmitAsync();
+        }
+
+        private async void OnCodeEnter(object sender, KeyEventArgs e)
+        {
+            if (e.Key == Key.Enter && _vm.CanInteract) await _vm.SubmitAsync();
         }
 
         private async void OnResetEnter(object sender, KeyEventArgs e)

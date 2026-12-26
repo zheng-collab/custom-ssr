@@ -4,6 +4,7 @@ using System.Linq;
 using System.Net.Http;
 using System.Net.Http.Headers;
 using System.Text;
+using System.Text.RegularExpressions;
 using System.Threading.Tasks;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
@@ -59,6 +60,9 @@ namespace SecureGateway.Services
 
         private Supabase.Client _client;
         private DateTime _loginTimestampUtc = DateTime.UtcNow;
+
+        /// <summary>The password was right and the account has two-step verification on: SubmitCodeAsync finishes this.</summary>
+        private PendingCode _pendingCode;
 
         /// <summary>
         /// Saved tokens that could not be verified at startup because the login server was
@@ -215,12 +219,68 @@ namespace SecureGateway.Services
         {
             try
             {
-                var (accessToken, refreshToken, error) = await AuthViaRestAsync(
+                _pendingCode = null;
+                var (data, error) = await PostAuthAsync(
                     $"{SupabaseUrl}/auth/v1/token?grant_type=password",
                     new { email, password });
 
                 if (error != null)
                     return AuthResult.Failure(error);
+                var accessToken = data["access_token"]?.ToString();
+                var refreshToken = data["refresh_token"]?.ToString();
+
+                var factorId = VerifiedAuthenticatorId(data["user"]);
+                if (factorId != null && !string.IsNullOrEmpty(accessToken))
+                {
+                    // Until the code is entered the server refuses this session everything, the permission lookup included.
+                    _pendingCode = new PendingCode(accessToken, factorId, email, password, rememberMe);
+                    return AuthResult.CodeNeeded();
+                }
+
+                return await FinishSignInAsync(accessToken, refreshToken, email, password, rememberMe);
+            }
+            catch (Exception ex)
+            {
+                return ConnectionFailure(ex);
+            }
+        }
+
+        /// <summary>Second step of SignInAsync for an account with two-step verification: the authenticator app's code.</summary>
+        public async Task<AuthResult> SubmitCodeAsync(string code)
+        {
+            var p = _pendingCode;
+            if (p == null) return AuthResult.Failure("The sign-in expired. Enter your password again.");
+
+            try
+            {
+                var factor = $"{SupabaseUrl}/auth/v1/factors/{Uri.EscapeDataString(p.FactorId)}";
+                var (challenge, error) = await PostAuthAsync($"{factor}/challenge", new { }, p.AccessToken);
+                JObject data = null;
+                if (error == null)
+                    (data, error) = await PostAuthAsync($"{factor}/verify",
+                        new { challenge_id = challenge["id"]?.ToString(), code = Regex.Replace(code ?? "", @"\s", "") }, p.AccessToken);
+                if (error != null)
+                    return AuthResult.Failure(error);
+
+                var result = await FinishSignInAsync(data["access_token"]?.ToString(), data["refresh_token"]?.ToString(),
+                    p.Email, p.Password, p.RememberMe);
+                if (result.IsSuccess) _pendingCode = null;
+                return result;
+            }
+            catch (Exception ex)
+            {
+                return ConnectionFailure(ex);
+            }
+        }
+
+        /// <summary>Id of the account's authenticator app, or null when two-step verification is off.</summary>
+        internal static string VerifiedAuthenticatorId(JToken user) =>
+            (user?["factors"] as JArray)?.FirstOrDefault(f => f["factor_type"]?.ToString() == "totp" && f["status"]?.ToString() == "verified")?["id"]?.ToString();
+
+        private async Task<AuthResult> FinishSignInAsync(string accessToken, string refreshToken, string email, string password, bool rememberMe)
+        {
+            try
+            {
                 if (string.IsNullOrEmpty(accessToken) || string.IsNullOrEmpty(refreshToken))
                     return AuthResult.Failure("Sign in failed. The server did not return a session.");
 
@@ -498,8 +558,16 @@ namespace SecureGateway.Services
         private async Task<(string accessToken, string refreshToken, string error)> AuthViaRestAsync(
             string url, object payload)
         {
+            var (data, error) = await PostAuthAsync(url, payload);
+            return (data?["access_token"]?.ToString(), data?["refresh_token"]?.ToString(), error);
+        }
+
+        private async Task<(JObject data, string error)> PostAuthAsync(string url, object payload, string bearerToken = null)
+        {
             using var request = new HttpRequestMessage(HttpMethod.Post, url);
             request.Headers.Add("apikey", SupabaseAnonKey);
+            if (bearerToken != null)
+                request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", bearerToken);
             request.Content = new StringContent(
                 JsonConvert.SerializeObject(payload), Encoding.UTF8, "application/json");
 
@@ -516,11 +584,10 @@ namespace SecureGateway.Services
                 }
                 catch { }
 
-                return (null, null, msg ?? "Authentication failed. Please check your credentials.");
+                return (null, msg ?? "Authentication failed. Please check your credentials.");
             }
 
-            var data = JObject.Parse(body);
-            return (data["access_token"]?.ToString(), data["refresh_token"]?.ToString(), null);
+            return (JObject.Parse(body), null);
         }
 
         private async Task TryRestoreSessionAsync()
@@ -665,6 +732,8 @@ namespace SecureGateway.Services
             try { if (File.Exists(TokenFile)) File.Delete(TokenFile); } catch { }
         }
 
+        private record PendingCode(string AccessToken, string FactorId, string Email, string Password, bool RememberMe);
+
         private class SavedSession
         {
             public string AccessToken { get; set; } = "";
@@ -688,6 +757,11 @@ namespace SecureGateway.Services
         public bool RequiresConfirmation { get; set; }
         /// <summary>The login server could not be reached; not a credential problem and must not count as an attempt.</summary>
         public bool IsNetworkError { get; set; }
+        /// <summary>The password was right; the account asks for the authenticator app's code (AuthService.SubmitCodeAsync).</summary>
+        public bool RequiresCode { get; set; }
+
+        public static AuthResult CodeNeeded() =>
+            new() { RequiresCode = true, Message = "Enter the 6-digit code from your authenticator app." };
 
         public static AuthResult Success(string email) =>
             new() { IsSuccess = true, Email = email };
