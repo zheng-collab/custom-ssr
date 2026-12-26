@@ -31,6 +31,8 @@ namespace SecureGateway.UI.Views
         {
             InitializeComponent();
             _authService = authService;
+            // The code step belongs to the address whose password was checked: another address starts over.
+            TxtEmail.TextChanged += (_, _) => { if (IsCodeMode) { ShowCodePanel(false); TxtStatus.Text = ""; } };
 
             LoadLockoutState();
             UpdateLockoutUI();
@@ -62,6 +64,7 @@ namespace SecureGateway.UI.Views
             GridConfirmPassword.Visibility = Visibility.Collapsed;
             LnkForgotPassword.Visibility = Visibility.Visible;
             if (PanelReset.Visibility == Visibility.Visible) ShowResetPanel(false);
+            ShowCodePanel(false);
             TxtStatus.Text = "";
             UpdateLockoutUI();
         }
@@ -78,6 +81,7 @@ namespace SecureGateway.UI.Views
             GridConfirmPassword.Visibility = Visibility.Visible;
             LnkForgotPassword.Visibility = Visibility.Collapsed;
             if (PanelReset.Visibility == Visibility.Visible) ShowResetPanel(false);
+            ShowCodePanel(false);
             TxtStatus.Text = "";
             UpdateLockoutUI();
         }
@@ -158,7 +162,19 @@ namespace SecureGateway.UI.Views
 
         private void OnBackToSignInClick(object sender, MouseButtonEventArgs e)
         {
+            ShowCodePanel(false);
             ShowResetPanel(false);
+        }
+
+        private bool IsCodeMode => PanelCode.Visibility == Visibility.Visible;
+
+        /// <summary>The password was right; the account has two-step verification on and waits for the code.</summary>
+        private void ShowCodePanel(bool show)
+        {
+            PanelMain.Visibility = show ? Visibility.Collapsed : Visibility.Visible;
+            PanelCode.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
+            TxtCode.Text = "";
+            if (show) TxtCode.Focus();
         }
 
         private void ShowResetPanel(bool show)
@@ -347,12 +363,22 @@ namespace SecureGateway.UI.Views
                 }
             }
 
+            if (IsCodeMode && string.IsNullOrWhiteSpace(TxtCode.Text))
+            {
+                ShowError("Enter the 6-digit code from your authenticator app.");
+                return;
+            }
+
             // Disable UI during auth
             SetLoading(true);
             TxtStatus.Text = "";
 
             AuthResult result;
-            if (_isSignUpMode)
+            if (IsCodeMode)
+            {
+                result = await _authService.SubmitCodeAsync(TxtCode.Text);
+            }
+            else if (_isSignUpMode)
             {
                 result = await _authService.SignUpAsync(email, password);
             }
@@ -383,6 +409,11 @@ namespace SecureGateway.UI.Views
                     DialogResult = true;
                     Close();
                 }
+            }
+            else if (result.RequiresCode)
+            {
+                ShowCodePanel(true);
+                ShowInfo(result.Message);
             }
             else if (result.IsNetworkError)
             {
@@ -459,6 +490,8 @@ namespace SecureGateway.UI.Views
             bool locked = IsLockedOut();
 
             BtnSubmit.IsEnabled = !locked;
+            BtnVerify.IsEnabled = !locked;
+            TxtCode.IsEnabled = !locked;
             TxtEmail.IsEnabled = !locked;
             TxtPassword.IsEnabled = !locked;
             TxtConfirmPassword.IsEnabled = !locked;
@@ -579,6 +612,8 @@ namespace SecureGateway.UI.Views
         private void SetLoading(bool loading, string message = "Authenticating...")
         {
             BtnSubmit.IsEnabled = !loading;
+            BtnVerify.IsEnabled = !loading;
+            TxtCode.IsEnabled = !loading;
             TxtEmail.IsEnabled = !loading;
             TxtPassword.IsEnabled = !loading;
             TxtConfirmPassword.IsEnabled = !loading;

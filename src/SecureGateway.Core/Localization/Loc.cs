@@ -289,6 +289,11 @@ namespace SecureGateway.Localization
             ["Authentication failed. Please check your credentials."] = "验证失败，请检查邮箱和密码。",
             // Common messages returned by the login server itself.
             ["Invalid login credentials"] = "邮箱或密码错误",
+            ["Enter the 6-digit code from your authenticator app."] = "请输入验证器应用中的 6 位验证码。",
+            ["Code"] = "验证码",
+            ["Verify"] = "验证",
+            ["Invalid TOTP code entered"] = "验证码无效。请核对手机时间后重试。",
+            ["The sign-in expired. Enter your password again."] = "登录已过期，请重新输入密码。",
             ["Email not confirmed"] = "邮箱尚未确认，请先点击确认邮件中的链接",
             ["User already registered"] = "该邮箱已注册",
             ["That is not a supported server link (expected ss:// or vmess://)."] = "这不是支持的服务器链接（应为 ss:// 或 vmess://）。",

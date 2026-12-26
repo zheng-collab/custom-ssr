@@ -31,6 +31,8 @@ namespace SecureGateway.UI.ViewModels
         private bool _rememberMe;
         private bool _isSignUpMode;
         private bool _isResetMode;
+        private bool _isCodeMode;
+        private string _code = "";
         private bool _isBusy;
         private string _busyText = "Authenticating...";
         private string _statusMessage = "";
@@ -65,7 +67,8 @@ namespace SecureGateway.UI.ViewModels
             UpdateLockoutText();
         }
 
-        public string Email { get => _email; set => SetProperty(ref _email, value); }
+        /// <summary>The code step belongs to the address whose password was checked: another address starts over.</summary>
+        public string Email { get => _email; set { if (SetProperty(ref _email, value)) IsCodeMode = false; } }
         public string Password { get => _password; set => SetProperty(ref _password, value); }
         public string ConfirmPassword { get => _confirmPassword; set => SetProperty(ref _confirmPassword, value); }
         public string ResetCode { get => _resetCode; set => SetProperty(ref _resetCode, value); }
@@ -102,7 +105,23 @@ namespace SecureGateway.UI.ViewModels
             }
         }
 
-        public bool IsMainMode => !IsResetMode;
+        /// <summary>The password was right; the account has two-step verification on and waits for the code.</summary>
+        public bool IsCodeMode
+        {
+            get => _isCodeMode;
+            set
+            {
+                if (SetProperty(ref _isCodeMode, value))
+                {
+                    Code = "";
+                    StatusMessage = "";
+                    OnPropertyChanged(nameof(IsMainMode));
+                }
+            }
+        }
+        public string Code { get => _code; set => SetProperty(ref _code, value); }
+
+        public bool IsMainMode => !IsResetMode && !IsCodeMode;
         public bool IsSignInMode => !IsSignUpMode && !IsResetMode;
         public string SubmitText => Loc.T(IsSignUpMode ? "Create Account" : "Sign In");
 
@@ -233,10 +252,11 @@ namespace SecureGateway.UI.ViewModels
             if (string.IsNullOrEmpty(Password)) { ShowError("Please enter your password."); return; }
             if (Password.Length < 6) { ShowError("Password must be at least 6 characters."); return; }
             if (IsSignUpMode && Password != ConfirmPassword) { ShowError("Passwords do not match."); return; }
+            if (IsCodeMode && string.IsNullOrWhiteSpace(Code)) { ShowError("Enter the 6-digit code from your authenticator app."); return; }
 
             SetBusy(true, "Authenticating...");
-            var result = IsSignUpMode
-                ? await _auth.SignUpAsync(email, Password)
+            var result = IsCodeMode ? await _auth.SubmitCodeAsync(Code)
+                : IsSignUpMode ? await _auth.SignUpAsync(email, Password)
                 : await _auth.SignInAsync(email, Password, RememberMe);
             SetBusy(false);
 
@@ -251,6 +271,13 @@ namespace SecureGateway.UI.ViewModels
 
                 ResetLockout();
                 Authenticated?.Invoke(this, EventArgs.Empty);
+                return;
+            }
+
+            if (result.RequiresCode)
+            {
+                IsCodeMode = true;
+                ShowInfo(result.Message);
                 return;
             }
 
